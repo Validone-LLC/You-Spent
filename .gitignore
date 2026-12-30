@@ -7,3 +7,6 @@ desktop.ini
 # Packaging output
 *.zip
 release/
+
+# Claude Code files (kept locally, not published)
+.claude/

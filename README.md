@@ -28,7 +28,10 @@ It covers vendors and repairs, the auction house, mail, trades, trainers, flight
 
 ## Install
 
-Put the addon in `World of Warcraft\_forever_\Interface\AddOns\You Spent`. The folder has to be named `You Spent`.
+Install it with the CurseForge app, or by hand:
+
+1. Download the zip and extract it into `World of Warcraft\_forever_\Interface\AddOns\`, so that the folder `AddOns\You Spent\` contains `You Spent.toc`. The folder has to be named `You Spent`.
+2. Restart the game. A `/reload` doesn't pick up a newly added addon.
 
 ## Tests
 
