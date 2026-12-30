@@ -1,0 +1,12 @@
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+
+# Packaging output
+*.zip
+release/
+
+# Claude Code files (kept locally, not published)
+.claude/

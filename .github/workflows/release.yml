@@ -1,0 +1,102 @@
+# Runs when a version tag is pushed (git tag v1.0.0 && git push origin v1.0.0):
+# builds the zip with scripts/package.sh, publishes a GitHub release with the
+# zip and that version's CHANGELOG section, and uploads it to CurseForge.
+# Ordinary commits and merges publish nothing.
+#
+# The CurseForge step needs the repository secret CF_API_TOKEN and uploads to
+# the project in the TOC's "## X-Curse-Project-ID", for the game version that
+# matches "## Interface"; without the token it skips quietly. With the token
+# but no project ID, the run stops before anything is published.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # create the GitHub release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the tag matches the TOC version
+        id: version
+        run: |
+          toc="$(sed -n 's/^## Version:[[:space:]]*//p' "You Spent.toc" | tr -d '\r' | head -1)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$toc" != "$tag" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match '## Version: $toc' in You Spent.toc" >&2
+            exit 1
+          fi
+          echo "version=$toc" >> "$GITHUB_OUTPUT"
+
+      - name: Check the CurseForge project ID
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          if [ -n "$CF_API_TOKEN" ] && ! tr -d '\r' < "You Spent.toc" | grep -Eq '^## X-Curse-Project-ID:[[:space:]]*[0-9]+[[:space:]]*$'; then
+            echo "Add '## X-Curse-Project-ID: <number>' to You Spent.toc first" >&2
+            exit 1
+          fi
+
+      - name: Build the zip
+        id: zip
+        run: echo "path=$(bash scripts/package.sh HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract this version's changelog
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The lines under "## <version>" up to the next "## " heading
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if (index($0, "## " v) == 1) { found = 1; next } }
+            found
+          ' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP: ${{ steps.zip.outputs.path }}
+        run: gh release create "$GITHUB_REF_NAME" "$ZIP" --title "You Spent $GITHUB_REF_NAME" --notes-file notes.md
+
+      - name: Upload to CurseForge
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          ZIP: ${{ steps.zip.outputs.path }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ]; then
+            echo "CF_API_TOKEN is not set; skipping."
+            exit 0
+          fi
+          toc_field() { sed -n "s/^## $1:[[:space:]]*//p" "You Spent.toc" | tr -d '\r' | head -1; }
+          project="$(toc_field X-Curse-Project-ID)"
+          interface="$(toc_field Interface)"
+          case "$project$interface" in *[!0-9]*|'') echo "Bad X-Curse-Project-ID or Interface in You Spent.toc" >&2; exit 1;; esac
+
+          # CurseForge names game versions like "1.60.1"; the TOC has 16001
+          gamever="$((interface / 10000)).$((interface / 100 % 100)).$((interface % 100))"
+          api="https://wow.curseforge.com/api"
+          curl -sS --fail-with-body -H "X-Api-Token: $CF_API_TOKEN" "$api/game/versions" > versions.json
+          ids="$(jq -c --arg v "$gamever" '[.[] | select(.name == $v) | .id]' versions.json)"
+          if [ "$(jq length <<< "$ids")" != 1 ]; then
+            echo "Expected one CurseForge game version named $gamever, found: $ids" >&2
+            exit 1
+          fi
+
+          case "$VERSION" in
+            *alpha*) type=alpha ;;
+            *beta*|*-*) type=beta ;;
+            *) type=release ;;
+          esac
+          jq -n --arg name "You Spent $VERSION" --arg type "$type" --argjson ids "$ids" \
+            --rawfile notes notes.md \
+            '{ displayName: $name, releaseType: $type, gameVersions: $ids,
+               changelog: $notes, changelogType: "markdown" }' > metadata.json
+          curl -sS --fail-with-body -H "X-Api-Token: $CF_API_TOKEN" \
+            -F "metadata=<metadata.json" -F "file=@$ZIP" \
+            "$api/projects/$project/upload-file"
