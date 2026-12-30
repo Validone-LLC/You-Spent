@@ -1,14 +1,12 @@
 # Runs when a version tag is pushed (git tag v1.0.0 && git push origin v1.0.0):
 # builds the zip with scripts/package.sh, publishes a GitHub release with the
-# zip and that version's CHANGELOG section, and posts it to the Discord
-# #releases channel. Ordinary commits and merges post nothing.
+# zip and that version's CHANGELOG section, and uploads it to CurseForge.
+# Ordinary commits and merges publish nothing.
 #
-# The Discord step needs the repository secret DISCORD_RELEASES_WEBHOOK (the
-# channel's webhook URL); without it that step skips quietly. The CurseForge
-# step needs CF_API_TOKEN (curseforge.com > My API Tokens) and uploads to the
-# project in the TOC's "## X-Curse-Project-ID", for the game version that
-# matches "## Interface"; without the token it skips quietly too. With the
-# token but no project ID, the run stops before anything is published.
+# The CurseForge step needs the repository secret CF_API_TOKEN and uploads to
+# the project in the TOC's "## X-Curse-Project-ID", for the game version that
+# matches "## Interface"; without the token it skips quietly. With the token
+# but no project ID, the run stops before anything is published.
 name: Release
 
 on:
@@ -64,29 +62,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ZIP: ${{ steps.zip.outputs.path }}
         run: gh release create "$GITHUB_REF_NAME" "$ZIP" --title "You Spent $GITHUB_REF_NAME" --notes-file notes.md
-
-      - name: Post to Discord
-        env:
-          WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          if [ -z "$WEBHOOK" ]; then
-            echo "DISCORD_RELEASES_WEBHOOK is not set; skipping."
-            exit 0
-          fi
-          # Name and avatar come from the webhook's own settings in Discord
-          # (a raw.githubusercontent.com avatar wouldn't load from a private repo)
-          jq -n --arg repo "$REPO" --arg tag "$TAG" --rawfile notes notes.md '{
-            embeds: [{
-              title: ("You Spent " + $tag + " released"),
-              url: ("https://github.com/" + $repo + "/releases/tag/" + $tag),
-              color: 14096665,
-              description: ($notes | .[0:3900]),
-              footer: { text: $repo }
-            }]
-          }' > payload.json
-          curl -fsS -H "Content-Type: application/json" -d @payload.json "$WEBHOOK"
 
       - name: Upload to CurseForge
         env:
