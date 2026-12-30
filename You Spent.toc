@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: You Spent
+## Notes: Tells you in chat how much gold you spent, the way the game tells you what you gained.
+## Author: Dennis Nayandin
+## Version: 1.0.0
+## SavedVariables: YouSpentDB
+## Category: Auction & Economy
+
+YouSpent.lua
